@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>分數比大小 - 雙人對戰 PK 模式</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Tone.js for dynamic sound effects -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+    <style>
+        /* Custom styles */
+        
+        /* 設置整個應用程式容器的高度 */
+        #app {
+             /* 為了讓上下區塊視覺上更平均，稍微增加高度 */
+            height: 90vh; 
+            max-height: 850px; 
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 分數顯示樣式 */
+        .fraction-display {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            line-height: 1.2;
+            font-size: 4.5rem; 
+            font-weight: 800;
+            font-family: 'Times New Roman', serif;
+        }
+        .fraction-line {
+            width: 100%;
+            height: 6px; 
+            background-color: #3b82f6; 
+            margin: 0 -10px;
+        }
+
+        /* 玩家按鈕樣式：黃色圓形，符號放大 */
+        .pk-button-group {
+            /* 垂直堆疊按鈕 */
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem; 
+            align-items: center; 
+        }
+        .pk-btn {
+            /* 符號放大至 7xl，按鈕加大 */
+            @apply w-32 h-32 md:w-36 md:h-36 text-7xl font-extrabold rounded-full shadow-2xl transition duration-150 transform hover:scale-105 active:scale-95 border-b-8 border-r-4 text-white flex items-center justify-center;
+            transition-property: all;
+            transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        /* 統一使用 Amber 黃色圓形按鈕 */
+        .pk-btn-gt, .pk-btn-eq, .pk-btn-lt { 
+            @apply bg-amber-500 hover:bg-amber-600 border-amber-700 text-white; 
+        }
+
+        /* 中央比較符號區塊 (實線) */
+        #comparison-box {
+            @apply text-8xl font-black text-gray-400 w-36 h-36 flex items-center justify-center border-4 border-solid border-gray-300 rounded-xl;
+            transition: all 0.3s ease-in-out;
+        }
+
+        /* 上半部 (題目區) - 40% 高度 */
+        #problem-area {
+            @apply bg-white p-6 rounded-t-3xl flex-grow-0 flex flex-col justify-center;
+            height: 40%; 
+            min-height: 40%;
+            border-bottom: 2px solid #e5e7eb; /* 淺灰色分隔線 */
+        }
+
+        /* 下半部 (按鈕區) - 60% 高度 */
+        #button-area {
+            @apply relative overflow-hidden rounded-b-3xl p-6 flex items-center justify-between; 
+            height: 60%; 
+            min-height: 60%;
+            /* 淺紅色 & 淺綠色分割背景 */
+            background: linear-gradient(to right, #fee2e2 0%, #fee2e2 50%, #dcfce7 50%, #dcfce7 100%); 
+        }
+
+        /* 確保按鈕在各自的 50% 寬度中垂直水平居中 */
+        .button-half-container {
+            @apply w-1/2 h-full flex items-center justify-center;
+        }
+
+        /* 針對移動設備調整按鈕佈局 */
+        @media (max-width: 768px) {
+            .pk-button-group {
+                gap: 0.75rem; /* 增加移動設備上按鈕間距 */
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4 font-sans">
+
+    <div id="app" class="bg-white rounded-3xl shadow-2xl w-full max-w-6xl border-t-8 border-blue-500">
+        
+        <!-- START PAGE / 歡迎頁面 -->
+        <div id="start-page" class="text-center p-10 space-y-8 h-full flex flex-col justify-center">
+            <h1 class="text-6xl font-extrabold text-blue-800 tracking-tighter">分數 PK 大賽</h1>
+            <h2 class="text-3xl font-semibold text-blue-600">搶答！判斷分數大小！</h2>
+            <p class="text-xl text-gray-600">P1 請面向**淺紅色**區，P2 請面向**淺綠色**區。</p>
+            
+            <button id="start-button" onclick="startGame()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-6 px-12 rounded-full shadow-xl transition duration-150 transform hover:scale-105 text-3xl mt-10">
+                🚀 開始 PK
+            </button>
+        </div>
+
+        <!-- GAME CONTAINER / 遊戲容器 (初始隱藏) -->
+        <div id="game-container" class="h-full hidden flex-col"> 
+            
+            <!-- 上半部: 題目與分數區 (白色背景) - 40% 高度 -->
+            <div id="problem-area">
+                
+                <!-- 分數及進度提示 (水平分佈) -->
+                <div class="flex justify-between items-center pt-4 px-8 mb-4">
+                    
+                    <!-- Player 1 Score (紅色 P1) -->
+                    <div class="flex flex-col items-start w-1/4">
+                        <span class="text-lg md:text-xl text-gray-600">P1 (紅區)</span>
+                        <!-- 分數數字為紅色 -->
+                        <span id="score-p1" class="text-4xl md:text-5xl font-black mt-1 text-red-700">0</span>
+                    </div>
+                    
+                    <!-- Progress Tip (中央) -->
+                    <div class="text-center text-lg font-medium p-3 rounded-xl bg-blue-100 text-blue-800 w-2/5 shadow-inner border border-blue-300">
+                        <span id="progress-tip" class="block font-semibold">準備好了嗎？</span>
+                        <span id="round-tip" class="text-base font-normal mt-1 block">回合 0/8</span>
+                    </div>
+                    
+                    <!-- Player 2 Score (綠色 P2) -->
+                    <div class="flex flex-col items-end w-1/4">
+                        <span class="text-lg md:text-xl text-gray-600">P2 (綠區)</span>
+                        <!-- 分數數字為綠色 -->
+                        <span id="score-p2" class="text-4xl md:text-5xl font-black mt-1 text-green-700">0</span>
+                    </div>
+                </div>
+
+                <!-- 題目分數顯示區 (中央) -->
+                <div class="flex justify-center items-center space-x-12 py-4">
+                    
+                    <!-- 分數 1 -->
+                    <div class="flex flex-col items-center">
+                        <div class="fraction-display text-gray-900">
+                            <span id="numerator-1">?</span>
+                            <div class="fraction-line w-28"></div>
+                            <span id="denominator-1">?</span>
+                        </div>
+                    </div>
+
+                    <!-- 比較符號 Placeholder -->
+                    <div id="comparison-box"></div>
+
+                    <!-- 分數 2 -->
+                    <div class="flex flex-col items-center">
+                        <div class="fraction-display text-gray-900">
+                            <span id="numerator-2">?</span>
+                            <div class="fraction-line w-28"></div>
+                            <span id="denominator-2">?</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- 上半部結束 -->
+
+
+            <!-- 下半部: 搶答按鈕區 (紅綠分割背景) - 60% 高度 -->
+            <div id="button-area" class="flex items-center justify-center">
+                
+                <!-- 玩家一控制區容器 (左半邊置中) -->
+                <div class="button-half-container">
+                    <div class="pk-button-group">
+                        <button id="p1-btn-gt" onclick="checkAnswer('>', 'P1')" class="pk-btn pk-btn-gt">&gt;</button>
+                        <button id="p1-btn-eq" onclick="checkAnswer('=', 'P1')" class="pk-btn pk-btn-eq">=</button>
+                        <button id="p1-btn-lt" onclick="checkAnswer('<', 'P1')" class="pk-btn pk-btn-lt">&lt;</button>
+                    </div>
+                </div>
+
+                <!-- 控制區 (下一回合按鈕) -->
+                <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2">
+                    <button id="next-button" onclick="generateNewProblem()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-8 rounded-lg shadow-xl transition duration-150 transform hover:scale-105 text-xl">
+                        下一回合 (Ready!)
+                    </button>
+                </div>
+                
+                <!-- 玩家二控制區容器 (右半邊置中) -->
+                <div class="button-half-container">
+                    <div class="pk-button-group">
+                        <button id="p2-btn-gt" onclick="checkAnswer('>', 'P2')" class="pk-btn pk-btn-gt">&gt;</button>
+                        <button id="p2-btn-eq" onclick="checkAnswer('=', 'P2')" class="pk-btn pk-btn-eq">=</button>
+                        <button id="p2-btn-lt" onclick="checkAnswer('<', 'P2')" class="pk-btn pk-btn-lt">&lt;</button>
+                    </div>
+                </div>
+            </div>
+            <!-- 下半部結束 -->
+
+        </div>
+    </div>
+
+    <script>
+        // Tone.js 音效設定 (無 BGM 版本，降低音量)
+        // ----------------------------------------------------
+        let challengeSynth, cheerSynth, confuseSynth, passSynth;
+        let masterVolume; 
+        let isAudioInitialized = false; 
+
+        /**
+         * 延遲初始化所有 Tone.js 元件，確保函式庫已載入。
+         */
+        function initializeAudio() {
+            if (typeof Tone === 'undefined') {
+                isAudioInitialized = false;
+                return;
+            }
+
+            if (isAudioInitialized) {
+                return; 
+            }
+            
+            try {
+                // --- 音量調整：設定 Master Volume 為 -15 dB (較小聲) ---
+                masterVolume = new Tone.Volume(-15).toDestination(); 
+
+                // 1. 開始練習音效 (挑戰印象)
+                challengeSynth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "sawtooth" },
+                    envelope: { attack: 0.1, decay: 0.5, sustain: 0.2, release: 0.5 },
+                }).connect(masterVolume); 
+                
+                // 2. 答對音效 (歡呼)
+                cheerSynth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "sine" },
+                    envelope: { attack: 0.01, decay: 0.2, sustain: 0.0, release: 0.1 },
+                }).connect(masterVolume);
+
+                // 3. 答錯音效 (疑惑)
+                confuseSynth = new Tone.Synth({
+                    oscillator: { type: "triangle" },
+                    envelope: { attack: 0.05, decay: 0.5, sustain: 0.1, release: 0.8 },
+                    detune: -5, 
+                }).connect(masterVolume);
+                
+                // 4. 過關/最終勝利音效 (歡快柔和和弦)
+                passSynth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "sine" }, 
+                    envelope: { attack: 0.05, decay: 0.8, sustain: 0.5, release: 1.5 }, 
+                }).connect(masterVolume);
+                
+                isAudioInitialized = true;
+
+            } catch (e) {
+                isAudioInitialized = false;
+            }
+        }
+
+
+        function playStartSound() {
+            if (!isAudioInitialized) return;
+            const now = Tone.now();
+            challengeSynth.triggerAttackRelease("C3", "0.5", now);
+            challengeSynth.triggerAttackRelease("D3", "0.5", now + 0.5);
+            challengeSynth.triggerAttackRelease("E3", "0.5", now + 1.0);
+            challengeSynth.triggerAttackRelease(["F4", "A4", "C5"], "1.5", now + 1.5);
+        }
+
+        function playCorrectSound() {
+            if (!isAudioInitialized) return;
+            const now = Tone.now();
+            cheerSynth.triggerAttackRelease(["G5", "C6", "E6"], "16n", now);
+            cheerSynth.triggerAttackRelease(["C6", "E6", "G6"], "16n", now + 0.1);
+        }
+
+        function playWrongSound() {
+            if (!isAudioInitialized) return;
+            const now = Tone.now();
+            confuseSynth.triggerAttackRelease("C4", "4n", now);
+            confuseSynth.triggerAttackRelease("B3", "4n", now + 0.3);
+        }
+
+        function playPassSound() {
+            if (!isAudioInitialized) return;
+            const now = Tone.now();
+            const melody = [
+                ["C4", "E4", "G4"], ["F4", "A4", "C5"], ["G4", "B4", "D5"], ["C5", "E5", "G5"], 
+            ];
+            let time = now;
+            for (let i = 0; i < melody.length; i++) {
+                passSynth.triggerAttackRelease(melody[i], "1.0n", time, 0.8); 
+                time += 1.0; 
+            }
+        }
+        // ----------------------------------------------------
+
+        // 全域變數
+        let fraction1 = { numerator: 0, denominator: 0 };
+        let fraction2 = { numerator: 0, denominator: 0 };
+        let scoreP1 = 0; 
+        let scoreP2 = 0; 
+        let isProblemActive = false; 
+        let roundCounter = 0; 
+        
+        const TOTAL_ROUNDS = 8; 
+        const possibleDenominators = [3, 4, 5, 6, 8, 10];
+
+        // DOM 元素參考
+        const startPage = document.getElementById('start-page');
+        const gameContainer = document.getElementById('game-container');
+        const numerator1El = document.getElementById('numerator-1');
+        const denominator1El = document.getElementById('denominator-1');
+        const numerator2El = document.getElementById('numerator-2');
+        const denominator2El = document.getElementById('denominator-2');
+        const comparisonBox = document.getElementById('comparison-box');
+        const scoreP1El = document.getElementById('score-p1');
+        const scoreP2El = document.getElementById('score-p2');
+        const progressTipEl = document.getElementById('progress-tip');
+        const roundTipEl = document.getElementById('round-tip');
+        const nextButton = document.getElementById('next-button');
+        const allPKButtons = document.querySelectorAll('.pk-btn');
+        
+        /**
+         * 處理開始按鈕點擊事件，切換到遊戲畫面並生成第一道題目。
+         */
+        async function startGame() { 
+            // 確保 Tone.js 元件已初始化
+            initializeAudio(); 
+            
+            // 啟動音訊上下文
+            if (isAudioInitialized) { 
+                try {
+                    await Tone.start(); 
+                } catch (e) {
+                    console.error("Tone.js failed to start audio context:", e);
+                }
+                playStartSound(); 
+            }
+
+            // 隱藏開始頁面，顯示遊戲容器
+            startPage.classList.add('hidden');
+            gameContainer.classList.remove('hidden');
+            
+            scoreP1 = 0;
+            scoreP2 = 0;
+            roundCounter = 0;
+            updateScores();
+            nextButton.textContent = '開始 (Ready!)';
+            
+            // 立即生成並顯示第一道題目
+            generateNewProblem(); 
+        }
+
+        /**
+         * 產生新的同分母分數比較題目
+         */
+        function generateNewProblem() {
+            if (roundCounter >= TOTAL_ROUNDS) {
+                showCompletionMessage();
+                return;
+            }
+
+            roundCounter++;
+            
+            // 確定分母
+            const d = possibleDenominators[Math.floor(Math.random() * possibleDenominators.length)];
+            let n1 = Math.floor(Math.random() * (d + 1)); 
+            let n2 = Math.floor(Math.random() * (d + 1)); 
+            
+            // 確保有比較差異
+            let attempts = 0;
+            while (n1 === n2 && attempts < 5) {
+                n2 = Math.floor(Math.random() * (d + 1));
+                attempts++;
+            }
+            
+            fraction1 = { numerator: n1, denominator: d };
+            fraction2 = { numerator: n2, denominator: d };
+            isProblemActive = true;
+            
+            updateProgressTip();
+            renderFractions();
+            resetRoundState();
+            enableButtons();
+        }
+
+        /**
+         * 更新回合提示
+         */
+        function updateProgressTip() {
+            roundTipEl.textContent = `回合 ${roundCounter}/${TOTAL_ROUNDS}`;
+            if (isProblemActive) {
+                progressTipEl.textContent = '搶答！誰先按對？';
+            } else {
+                progressTipEl.textContent = '請點擊「下一回合」準備！';
+            }
+        }
+
+        /**
+         * 渲染分數的數字
+         */
+        function renderFractions() {
+            numerator1El.textContent = fraction1.numerator;
+            denominator1El.textContent = fraction1.denominator;
+            numerator2El.textContent = fraction2.numerator;
+            denominator2El.textContent = fraction2.denominator;
+        }
+
+        /**
+         * 重置回合狀態
+         */
+        function resetRoundState() {
+            // 中央框移除問號
+            comparisonBox.textContent = ''; 
+            comparisonBox.className = 'text-8xl font-black text-gray-400 w-36 h-36 flex items-center justify-center border-4 border-solid border-gray-300 rounded-xl transition-all duration-300';
+            nextButton.textContent = '下一回合 (Ready!)';
+            nextButton.disabled = true;
+            nextButton.classList.add('opacity-50', 'cursor-not-allowed');
+            
+            // 重設所有按鈕的樣式和狀態
+            allPKButtons.forEach(btn => {
+                btn.disabled = false; 
+                btn.classList.remove('ring-4', 'ring-offset-2', 'ring-yellow-400', 'shadow-2xl', 'opacity-50', 'cursor-not-allowed', 'bg-gray-300', 'text-black', 'border-gray-500');
+                
+                // 重新應用基礎顏色樣式 (全部是 Amber/Yellow)
+                btn.classList.add('pk-btn-gt'); 
+            });
+        }
+
+        /**
+         * 更新分數顯示
+         */
+        function updateScores() {
+            scoreP1El.textContent = scoreP1;
+            scoreP2El.textContent = scoreP2;
+        }
+
+
+        /**
+         * 檢查使用者選擇的答案是否正確 (PK 模式)
+         * @param {string} userChoice - 選擇的比較符號 ('<', '=', '>')
+         * @param {string} player - 玩家代號 ('P1' 或 'P2')
+         */
+        function checkAnswer(userChoice, player) {
+            if (!isProblemActive) {
+                progressTipEl.textContent = '請等待「下一回合」開始！';
+                return;
+            }
+
+            // **關鍵：鎖定題目，確保只有第一時間按下的人能得分**
+            isProblemActive = false; 
+
+            const n1 = fraction1.numerator;
+            const n2 = fraction2.numerator;
+
+            let correctAnswer;
+            if (n1 === n2) {
+                correctAnswer = '=';
+            } else if (n1 > n2) {
+                correctAnswer = '>';
+            } else {
+                correctAnswer = '<';
+            }
+
+            let isCorrect = userChoice === correctAnswer;
+
+            // 禁用所有按鈕
+            disableButtons();
+            
+            // 顯示正確答案
+            comparisonBox.textContent = correctAnswer;
+
+            // 找出點擊的按鈕 ID
+            const clickedButtonId = `${player.toLowerCase()}-btn-${userChoice === '>' ? 'gt' : userChoice === '=' ? 'eq' : 'lt'}`;
+            const clickedButton = document.getElementById(clickedButtonId);
+
+
+            if (isCorrect) {
+                playCorrectSound(); // 播放答對音效
+                progressTipEl.textContent = `🎉 答對了！ ${player === 'P1' ? '紅色區 P1' : '綠色區 P2'} 贏得本回合！`;
+                
+                // 更新分數
+                if (player === 'P1') {
+                    scoreP1++;
+                    // P1 獲勝，中央框變紅
+                    comparisonBox.className = 'text-8xl font-black w-36 h-36 flex items-center justify-center rounded-xl bg-red-400 text-white shadow-2xl';
+                } else {
+                    scoreP2++;
+                    // P2 獲勝，中央框變綠
+                    comparisonBox.className = 'text-8xl font-black w-36 h-36 flex items-center justify-center rounded-xl bg-green-400 text-white shadow-2xl';
+                }
+                
+                // 高亮獲勝按鈕
+                if (clickedButton) {
+                    clickedButton.classList.add('ring-4', 'ring-offset-2', 'ring-yellow-400', 'shadow-2xl');
+                }
+
+            } else {
+                playWrongSound(); // 播放答錯音效
+                progressTipEl.textContent = `${player === 'P1' ? '紅色區 P1' : '綠色區 P2'} 按錯了！正確答案是 ${correctAnswer}。`;
+                // 答錯，中央框變灰
+                comparisonBox.className = 'text-8xl font-black w-36 h-36 flex items-center justify-center rounded-xl bg-gray-400 text-white shadow-2xl';
+
+                // 讓按錯的按鈕變暗
+                if (clickedButton) {
+                    // 暫時移除 PK 樣式並添加失敗樣式
+                    clickedButton.classList.remove('bg-amber-500', 'hover:bg-amber-600', 'border-amber-700');
+                    clickedButton.classList.add('bg-gray-300', 'text-black', 'border-gray-500'); 
+                }
+            }
+
+            updateScores();
+
+            // 下一回合按鈕可用
+            nextButton.disabled = false;
+            nextButton.classList.remove('opacity-50', 'cursor-not-allowed');
+            nextButton.textContent = '下一回合';
+
+
+            // 檢查是否所有回合結束
+            if (roundCounter >= TOTAL_ROUNDS) {
+                setTimeout(showCompletionMessage, 1500); 
+            }
+        }
+
+        function disableButtons() {
+            allPKButtons.forEach(btn => {
+                btn.disabled = true;
+                btn.classList.add('opacity-50', 'cursor-not-allowed');
+            });
+        }
+
+        function enableButtons() {
+            allPKButtons.forEach(btn => {
+                // 確保按鈕只有在不是失敗樣式時才移除 opacity-50
+                if (!btn.classList.contains('bg-gray-300')) {
+                    btn.disabled = false;
+                    btn.classList.remove('opacity-50', 'cursor-not-allowed');
+                }
+            });
+        }
+        
+        /**
+         * 顯示最終結果訊息
+         */
+        function showCompletionMessage() {
+            playPassSound(); 
+
+            let resultMessage = '';
+            let resultClass = '';
+            
+            if (scoreP1 > scoreP2) {
+                resultMessage = `🏆 恭喜 玩家一 (紅區) 獲勝！比數 ${scoreP1} : ${scoreP2}`;
+                resultClass = 'bg-red-400 text-white';
+            } else if (scoreP2 > scoreP1) {
+                resultMessage = `🏆 恭喜 玩家二 (綠區) 獲勝！比數 ${scoreP2} : ${scoreP1}`;
+                resultClass = 'bg-green-400 text-white';
+            } else {
+                resultMessage = `🤝 雙方平手！比數 ${scoreP1} : ${scoreP2}。表現都很棒！`;
+                resultClass = 'bg-yellow-400 text-blue-900';
+            }
+            
+            progressTipEl.textContent = resultMessage;
+            progressTipEl.className = `text-center text-2xl font-extrabold p-4 rounded-xl shadow-xl animate-pulse ${resultClass}`;
+            roundTipEl.textContent = '遊戲結束。請重新整理頁面以再戰。';
+
+            disableButtons();
+            nextButton.disabled = true;
+            nextButton.textContent = '遊戲結束';
+            nextButton.classList.add('bg-gray-400', 'hover:bg-gray-400');
+        }
+
+
+        // 頁面載入時初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            gameContainer.classList.add('hidden'); 
+            disableButtons(); 
+            updateScores();
+            
+            // 初始顯示
+            numerator1El.textContent = '?';
+            denominator1El.textContent = '?';
+            numerator2El.textContent = '?';
+            denominator2El.textContent = '?';
+            comparisonBox.textContent = ''; 
+        });
+
+    </script>
+</body>
+</html>
